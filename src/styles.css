@@ -1,0 +1,43 @@
+:root {
+  --light-square: #e5e9f0; /* light gray */
+  --dark-square: #4c566a;  /* dark slate */
+  --white-piece: #aaadb0; /* almost white */
+  --black-piece: #111827; /* near black */
+}
+
+body {
+    background-color: transparent;
+}
+
+#chess-board {
+    display: grid;
+    grid-template-columns: repeat(8, 64px);
+    grid-template-rows: repeat(8, 64px);
+    width: fit-content;
+    border: solid 3px black;
+}
+
+.square {
+    display: grid;
+    place-content: center;
+}
+
+.chess-piece {
+    font-size: 3rem;
+}
+
+.chess-piece.w {
+    color: var(--white-piece);
+}
+
+.chess-piece.b {
+    color: var(--black-piece);
+}
+
+.white {
+    background-color: var(--light-square);
+}
+
+.black {
+    background-color: var(--dark-square);
+}
