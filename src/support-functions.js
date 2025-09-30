@@ -5,4 +5,12 @@ const areArraysEqual = function (arr1, arr2) {
     return arr1.every( (v, i) => v === arr2[i]);
 }
 
-export { areArraysEqual }
+const includesArray = function (parentArr, childArr) {
+    if (!(Array.isArray(parentArr) && Array.isArray(childArr))) return false;
+    for (let subArr of parentArr) {
+        if (areArraysEqual(subArr, childArr)) return true;
+    }
+    return false;
+}
+
+export { areArraysEqual, includesArray }

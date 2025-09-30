@@ -1,5 +1,8 @@
 
-import { updateBoardHTML } from "./screenController";
-import { board } from "./board";
+import { ScreenController, updateBoardHTML } from "./screenController";
+import { GameController } from "./board";
 
-updateBoardHTML(board);
+const gc = new GameController();
+const sc = new ScreenController(gc);
+sc.colorSquares();
+sc.updateBoardHTML();

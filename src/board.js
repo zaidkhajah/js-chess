@@ -1,6 +1,6 @@
 
-import { PAWN, EMPTY_SQUARE, D, OT, KNIGHT_JUMPS, KNIGHT, ROW_COL_DIR, QUEEN, ROOK, DIAG_DIR, BISHOP, KING } from "./constants.js"
-import { areArraysEqual } from "./support-functions.js";
+import { PAWN, EMPTY_SQUARE, D, OT, KNIGHT_JUMPS, KNIGHT, ROW_COL_DIR, QUEEN, ROOK, DIAG_DIR, BISHOP, KING, R, C } from "./constants.js"
+import { areArraysEqual, includesArray } from "./support-functions.js";
 
 const initStartBoardSetup = function() {
     return [
@@ -13,16 +13,40 @@ const initStartBoardSetup = function() {
     ];
 }
 
-const board = initStartBoardSetup()
+const board = initStartBoardSetup();
 
-const isPosOnBoard = function (i, j) {
-    if (i > 0 && j > 0 && i < R && j < C) return true
-    return false
-}
+class GameController {
+    constructor (brd = board) {
+        this.brd = brd;
+        this.cp = "w";
+        this.pm = [];
+        this.t = null;
+        this.p = null;
+        this.oi = null;
+        this.oj = null;
+        this.anPassant = null;
+        this.castling = [null, null];
+        this.movesHistory = [];
+    }
 
-const getAttackerRCD = function (board, t, r, c, att, a) {
-    if (!isPosOnBoard(r, c)) return false;
-    const [ts, ps] = board[r][c];
+    switchPlayer() {
+        this.cp = this.cp === "w" ? "b" : "w";
+    }
+
+    printBoard () {
+        for (let row of this.brd) {
+            console.log(row.join(" | "))
+        }
+    }
+
+    isPosOnBoard (i, j) {
+        if (i >= 0 && j >= 0 && i < R && j < C) return true;
+        return false;
+    }
+
+    getAttackerRCD (t, r, c, att, a) {
+    if (!this.isPosOnBoard(r, c)) return false;
+    const [ts, ps] = this.brd[r][c];
     if (ts + ps === EMPTY_SQUARE) return true
     if (ts == t) return false;
     if (ps != QUEEN && ps != a) return false;
@@ -36,126 +60,179 @@ const getAttackerRCD = function (board, t, r, c, att, a) {
     }
 }
 
-const isAttackedSquare = function(board, t, i, j) {
-    const att = []
-    const [d, ot] = [D[t], OT[t]]
-    // is the square attacked by a pawn.
-    let r = i + d;
-    for (let c of [j + 1, j - 1]) {
-        if (isPosOnBoard(r, c) && board[r][c] == ot + PAWN) att.push([r, c, PAWN])
+    isAttackedSquare (t, i, j) {
+        const att = []
+        const [d, ot] = [D[t], OT[t]]
+        // is the square attacked by a pawn.
+        let r = i + d;
+        for (let c of [j + 1, j - 1]) {
+            if (this.isPosOnBoard(r, c) && this.brd[r][c] == ot + PAWN) att.push([r, c, PAWN])
+        }
+
+        // is the square attacked by a knight
+        for (let [di, dj] of KNIGHT_JUMPS) {
+            const [r, c] = [i + di, j + dj]
+            if (this.isPosOnBoard(r, c) && this.brd[r][c] == ot + KNIGHT) att.push([r, c, KNIGHT])
+        }
+
+        // is the square attacked by a rook or a queen
+        for (let [di, dj] of ROW_COL_DIR) {
+            for (let r = i + di, c = j + dj; this.isPosOnBoard(r, c); r += di, c += dj) {
+                if (this.getAttackerRCD(t, r, c, att, ROOK)) continue;
+                break;
+            }
+        }
+
+        // is the square attacked by a bishop or a queen
+        for (let [di, dj] of DIAG_DIR) {
+            for (let r = i + di, c = j + dj; this.isPosOnBoard(r, c); r += di, c += dj) {
+                if (this.getAttackerRCD(t, r, c, att, BISHOP)) continue;
+                break;
+            }
+        }
+
+        // is the square attacked by the king
+        for (let [di, dj] of [...ROW_COL_DIR, ...DIAG_DIR]) {
+            const [r, c] = [i + di, j + dj];
+            if (this.isPosOnBoard(r, c) && this.brd[r][c] == ot + KING) {
+                att.push([r,c,KING]);
+                break;
+            }
+        }
+        return att;
     }
 
-    // is the square attacked by a knight
-    for (let [di, dj] of KNIGHT_JUMPS) {
-        const [r, c] = [i + di, j + dj]
-        if (isPosOnBoard(r, c) && board[r][c] == ot + KNIGHT) att.push([r, c, KNIGHT])
+    getKnightMoves (i, j, t) {
+        const moves = [];
+        for (let [di, dj] of KNIGHT_JUMPS) {
+            const [r, c] = [i + di, j + dj];
+            if (this.isPosOnBoard(r, c) && this.brd[r][c][0] !== t) moves.push([r,c]);
+        }
+        return moves;
     }
 
-    // is the square attacked by a rook or a queen
-    for (let [di, dj] of ROW_COL_DIR) {
-        for (let r = i + di, c = j + dj; isPosOnBoard(r, c); r += di, c += dj) {
-            if (getAttackerRCD(board, t, r, c, att, ROOK)) continue;
-            break;
+    getKingMoves (i, j, t) {
+        const moves = [];
+        this.brd[i][j] = EMPTY_SQUARE;
+        for (let [di, dj] of [...ROW_COL_DIR, ...DIAG_DIR]) {
+            const [r, c] = [i + di, j + dj];
+            if (!this.isPosOnBoard(r, c) || this.brd[r][c][0] == t || isAttackedSquare(t, r, c)) continue;
+            moves.push([r, c]);
+        }
+        this.brd[i][j] == t + "k";
+        return moves;
+    }
+
+    addRCDMove (moves, t, r, c) {
+        if (this.brd[r][c] === EMPTY_SQUARE) {
+            moves.push([r, c]);
+            return true;
+        }
+        if (this.brd[r][c][0] !== t) {
+            moves.push([r, c])
+        }
+        return false
+    }
+
+    getBishopMoves (i, j, t) {
+        const moves = [];
+        for (let [di, dj] of DIAG_DIR) {
+            for (let r=i+di, c=j+dj; this.isPosOnBoard(r, c); r+=di, c+=dj) {
+                if (!this.addRCDMove(moves, t, r, c)) break;
+            }
+        }
+        return moves;
+    }
+
+    getRookMoves (i, j, t) {
+        const moves = [];
+        for (let [di, dj] of ROW_COL_DIR) {
+            for (let r=i+di, c=j+dj; this.isPosOnBoard(r, c); r+=di, c+=dj) {
+                if (!this.addRCDMove(moves, t, r, c)) break;
+            }
+        }
+        return moves;
+    }
+
+    getQueenMoves (i, j, t) {
+        return [...this.getBishopMoves(i, j, t), ...this.getRookMoves(i, j, t)];
+    }
+
+    getPawnMoves (i, j, t) {
+        const r0 = t === "w" ? 1 : 6;
+        const d = D[t];
+        const ot = OT[t]
+        const moves = [];
+        
+        if (this.isPosOnBoard(i + d, j) && this.brd[i + d][j] === EMPTY_SQUARE) moves.push([i + d, j]);
+        if (i === r0 && this.brd[i + d][j] === EMPTY_SQUARE && this.brd[i + 2*d][j] === EMPTY_SQUARE) moves.push([i + 2 * d, j]);
+
+        if (this.isPosOnBoard(i + d, j + 1) && this.brd[i + d][j + 1][0] === ot) moves.push([i + d, j + 1])
+        if (this.isPosOnBoard(i + d, j - 1) && this.brd[i + d][j - 1][0] === ot) moves.push([i + d, j - 1])
+        return moves;
+    }
+
+    getAnPassant (i, j, t, lastMove) {
+        if (!this.brd[i][j] === t + PAWN) return;
+        const ot = OT[t];
+        const rot = ot === "w" ? 1 : 6;
+        // a move is composed as follows: ["tp", [start], [end], "ep"]
+        for (let c of [j + 1, j - 1]) {
+            if (this.brd[i][c] === ot + PAWN && lastMove[0] === ot + PAWN && areArraysEqual(lastMove[1], [rot, c]) && areArraysEqual(lastMove[2], [i, c])) {
+                this.anPassant = [i + D[t], c];
+            }
         }
     }
 
-    // is the square attacked by a bishop or a queen
-    for (let [di, dj] of DIAG_DIR) {
-        for (let r = i + di, c = j + dj; isPosOnBoard(r, c); r += di, c += dj) {
-            if (getAttackerRCD(board, t, r, c, att, BISHOP)) continue;
-            break;
+    getPieceMoves (i, j) {
+        this.anPassant = null;
+        const [t, p] = this.brd[i][j];
+        if (t !== this.cp) {
+            console.log(`its ${this.cp}'s turn. choose a ${this.cp} piece`);
+            return;
         }
-    }
-
-    // is the square attacked by the king
-    for (let [di, dj] of [...ROW_COL_DIR, ...DIAG_DIR]) {
-        const [r, c] = [i + di, j + dj];
-        if (isPosOnBoard(r, c) && board[r][c] == ot + KING) {
-            att.push([r,c,KING]);
-            break;
+        if (p === KNIGHT) this.pm = this.getKnightMoves(i, j, t);
+        if (p === PAWN) {
+            this.pm = this.getPawnMoves(i, j, t);
+            this.getAnPassant(i, j, t, this.movesHistory.at(-1));
         }
+        if (p === QUEEN) this.pm =  this.getQueenMoves(i, j, t);
+        if (p === ROOK) this.pm =  this.getRookMoves(i, j, t);
+        if (p === BISHOP) this.pm = this.getBishopMoves(i, j, t);
+        if (p === KING) {
+            this.pm = this.getKingMoves(i, j, t);
+        };
+        [this.t, this.p, this.oi, this.oj] = [t, p, i, j];
+        if (this.anPassant) return [...this.pm, this.anPassant];
+        return this.pm;
     }
-    return att;
-}
 
-const getKingMoves = function (board, i, j, t) {
-    const moves = [];
-    board[i][j] = EMPTY_SQUARE;
-    for (let [di, dj] of [...ROW_COL_DIR, ...DIAG_DIR]) {
-        const [r, c] = [i + di, j + dj];
-        if (!isPosOnBoard(r, c) || board[r][c][0] == t || isAttackedSquare(board, t, r, c)) continue;
-        moves.push([r, c]);
-    }
-    board[i][j] == t + "k";
-    return moves;
-}
+    movePiece (i, j) {
+        if (!(this.t && this.p && this.pm)) return;
+        if (includesArray(this.pm, [i, j])) {
+            console.log(this.oi, this.oj);
+            this.movesHistory.push([this.t + this.p, [this.oi, this.oj], [i, j], this.brd[this.oi][this.oj]]);
+            this.brd[i][j] = this.t + this.p;
+            this.brd[this.oi][this.oj] = EMPTY_SQUARE;
 
-const addRCDMove = function (board, moves, t, r, c) {
-    if (board[r][c] === EMPTY_SQUARE) {
-        moves.push([r, c]);
-        return true;
-    }
-    if (board[r][c][0] !== t) {
-        moves.push([r, c])
-    }
-    return false
-}
+            const changedSquaresIndices = [[i, j], [this.oi, this.oj]];
 
-const getBishopMoves = function (board, i, j, t) {
-    const moves = [];
-    for (let [di, dj] of DIAG_DIR) {
-        for (let r=i+di, c=j+dj; isPosOnBoard(r, c); r+=di, c+=dj) {
-            if (!addRCDMove(board, moves, t, r, c)) break;
+            [this.t, this.p, this.pm, this.oi, this.oj] = [null, null, null, null, null];
+            this.switchPlayer();
+            return changedSquaresIndices;
         }
-    }
-    return moves;
-}
-
-const getRookMoves = function (board, i, j, t) {
-    const moves = [];
-    for (let [di, dj] of ROW_COL_DIR) {
-        for (let r=i+di, c=j+dj; isPosOnBoard(r, c); r+=di, c+=dj) {
-            if (!addRCDMove(board, moves, t, r, c)) break;
+        if (this.anPassant && areArraysEqual(this.anPassant, [i, j])) {
+            console.log(2);
+            this.movesHistory.push([this.t + this.p, [this.oi, this.oj], [i, j], this.brd[this.oi][j]]);
+            this.brd[i][j] = this.t + this.p;
+            this.brd[this.oi][this.oj] = EMPTY_SQUARE;
+            this.brd[this.oi][j] = EMPTY_SQUARE;
+            const changedSquaresIndices = [[i, j], [this.oi, this.oj], [this.oi, j]];
+            [this.t, this.p, this.pm, this.oi, this.oj] = [null, null, null, null, null];
+            this.switchPlayer();
+            return changedSquaresIndices;
         }
-    }
-    return moves;
-}
-
-const getQueenMoves = function (board, i, j, t) {
-    return [...getBishopMoves(board, i, j, t), ...getRookMoves(board, i, j, t)];
-}
-
-const getKnightMoves = function (board, i, j, t) {
-    const moves = [];
-    for (let [di, dj] of KNIGHT_JUMPS) {
-        const [r, c] = [i + di, j + dj];
-        if (isPosOnBoard(r, c) && board[r][c][0] !== t) moves.push([r,c]);
-    }
-    return moves;
-}
-
-const getPawnMoves = function (board, i, j, t) {
-    const r0 = t === "w" ? 1 : 6;
-    const d = D[t];
-    const ot = OT[t]
-    const moves = [];
-    
-    if (isPosOnBoard(i + d, j) && board[i + d][j] === EMPTY_SQUARE) moves.append([i + d][j]);
-    if (i === r0 && board[i + d][j] === EMPTY_SQUARE && board[i + 2*d][j] === EMPTY_SQUARE) moves.append([i + 2 * d, j]);
-
-    if (isPosOnBoard(i + d, j + 1) && board[i + d][j + 1][0] === ot) moves.append([i + d][j + 1])
-    if (isPosOnBoard(i + d, j - 1) && board[i + d][j - 1][0] === ot) moves.append([i + d][j - 1])
-}
-
-const getAnPassant = function (board, i, j, t, lastMove) {
-    if (!board[i][j] === t + PAWN) return null
-    const ot = OT[t];
-    const rot = ot === "w" ? 1 : 6;
-    // a move is composed as follows: ["tp", [start], [end], "ep"]
-    for (let c of [j + 1, j - 1]) {
-        if (board[i][c] === ot + PAWN && lastMove[0] === ot + PAWN && areArraysEqual(lastMove[1], [rot, c]) && areArraysEqual(lastMove[2], [i, c])) {
-            return [i + d, c];
-        }
+        return;
     }
 }
 
@@ -175,7 +252,7 @@ const isPinned = function (board, t, i, j, ki, kj) {
     const d = getVector(ki, kj, i, j) // get the vector that points from the king to the piece.
     if (!d) return false; // the king and the piece are not on the same line.
     a = (d[0] && d[1]) ? BISHOP : ROOK;
-    for (let r = i + d[0], c = j + d[1]; isPosOnBoard(r, c); r += d[0], c += d[1]) {
+    for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
         const p = board[r][c];
         if (p === EMPTY_SQUARE) continue;
         if (r === i && c === j) passedP = true;
@@ -191,7 +268,7 @@ const getSquaresBetween = function (i1, j1, i2, j2) {
     const d = getVector(i1, j1, i2, j2);
     if (!d) return [];
     const squares = [];
-    for (let r = i + d[0], c = j + d[1]; isPosOnBoard(r, c); r += d[0], c += d[1]) squares.push([r, c]);
+    for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) squares.push([r, c]);
     return squares;
 }
 
@@ -199,6 +276,5 @@ const getCheckBlockPositions = function (ki, kj, ci, cj) {
     return getSquaresBetween(ki, kj, ci, cj);
 }
 
- 
 
-export { board }
+export { GameController }
