@@ -27,6 +27,7 @@ class GameController {
         this.anPassant = null;
         this.castling = null;
         this.checks = [];
+        this.checkBlockers = [];
         this.movesHistory = [];
         this.kwb = this.getKingPosition();
     }
@@ -44,7 +45,13 @@ class GameController {
 
     switchPlayer() {
         this.cp = this.cp === "w" ? "b" : "w";
+        // get all checks as soon as the current player makes his move and get all blocking positions.
         this.checks = this.isAttackedSquare(this.cp, ...this.kwb[this.cp]);
+        if (this.checks.length > 1) this.checkBlockers = []; // you cannot block a double check. you have to move the king.
+        if (this.checks.length === 1) {
+            this.checkBlockers = this.getSquaresBetween(...this.kwb[this.cp], ...this.checks[0]);
+        }
+        if (this.checks.length === 0) this.checkBlockers = [];
     }
 
     printBoard () {
@@ -87,7 +94,7 @@ class GameController {
         const d = this.getVector(i1, j1, i2, j2);
         if (!d) return [];
         const squares = [];
-        for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
+        for (let r = i1 + d[0], c = j1 + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
             squares.push([r, c]);
             if (areArraysEqual([r, c], [i2, j2])) break;
         }
@@ -244,7 +251,6 @@ class GameController {
             for (let k of range(s, e)) {
                 if (this.brd[r0][k] !== EMPTY_SQUARE) c[index] = null;
                 if (this.isAttackedSquare(t, r0, k).length > 0) c[index] = null; 
-                console.log(k, c[index], this.brd[r0][k]);
             }
         }
         if (c[0] === null && c[1] === null) return null;
@@ -275,10 +281,17 @@ class GameController {
         this.anPassant = null;
         this.castling = null;
         const [t, p] = this.brd[i][j];
+
         if (t !== this.cp) {
             console.log(`its ${this.cp}'s turn. choose a ${this.cp} piece`);
             return;
         }
+
+        if (this.checks.length > 1 && p !== KING) {
+            console.log("you are king is double checked you have to move the king.")
+            return;
+        }
+
         if (p === KNIGHT) this.pm = this.getKnightMoves(i, j, t);
         if (p === PAWN) {
             this.pm = this.getPawnMoves(i, j, t);
@@ -290,9 +303,14 @@ class GameController {
         if (p === KING) {
             this.pm = this.getKingMoves(i, j, t);
             this.castling = this.canCastle(t, i, j);
-            console.log(this.castling);
         };
         [this.t, this.p, this.oi, this.oj] = [t, p, i, j];
+
+        if (this.checks.length === 1) {
+            this.pm = this.pm.filter( position => includesArray(this.checkBlockers, position));
+            if (this.anPassant) this.anPassant = includesArray(this.checkBlockers, this.anPassant) ? this.anPassant : null;
+        }
+
         if (this.anPassant) return [...this.pm, this.anPassant];
         if (this.castling !== null) return [...this.pm, ...this.castling.map(element => element[0])];
         return this.pm;
@@ -301,7 +319,6 @@ class GameController {
     movePiece (i, j) {
         if (!(this.t && this.p && this.pm)) return;
         if (includesArray(this.pm, [i, j])) {
-            console.log(this.oi, this.oj);
             this.movesHistory.push([this.t + this.p, [this.oi, this.oj], [i, j], this.brd[this.oi][this.oj]]);
             this.brd[i][j] = this.t + this.p;
             this.brd[this.oi][this.oj] = EMPTY_SQUARE;
@@ -315,7 +332,6 @@ class GameController {
             return changedSquaresIndices;
         }
         if (this.anPassant && areArraysEqual(this.anPassant, [i, j])) {
-            console.log(2);
             this.movesHistory.push([this.t + this.p, [this.oi, this.oj], [i, j], this.brd[this.oi][j]]);
             this.brd[i][j] = this.t + this.p;
             this.brd[this.oi][this.oj] = EMPTY_SQUARE;
@@ -329,7 +345,6 @@ class GameController {
         if (this.castling && includesArray(this.castling.map(e => e[0]), [i, j])) {
             const c = this.castling.filter(e => includesArray(e, [i, j]))[0];
             const rc = c[0][1] > 4 ? 7 : 0;
-            console.log({c});
             this.brd[i][4] = EMPTY_SQUARE;
             this.brd[i][j] = this.cp + KING;
             this.brd[i][c[1][1]] = this.cp + ROOK;

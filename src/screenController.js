@@ -24,7 +24,6 @@ class ScreenController {
         for (let i=0; i < R; i++) {
             for (let j=0; j<C; j++) {
                 const p = this.gc.brd[i][j];
-                // console.log(i, j, p)
                 if (p == EMPTY_SQUARE) continue
                 const e = this.createChessPieceElement(p);
                 chessSquares[this.getSquareIndex(i, j)].appendChild(e);
@@ -68,7 +67,6 @@ class ScreenController {
         for (let sq of this.cb.children) sq.classList.remove("possible-move");
         if (mvs.length === 0) return;
         for (let [mi, mj] of mvs) {
-            console.log(mi, mj);
             const n = this.getSquareIndex(mi, mj);
             this.cb.children[n].classList.add("possible-move");
         }
