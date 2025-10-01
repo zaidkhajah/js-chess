@@ -5,8 +5,12 @@
   --black-piece: #111827; /* near black */
 }
 
-body {
-    background-color: black;
+#current-player.w::before {
+    content: "White";
+}
+
+#current-player.b::before {
+    content: "Black";
 }
 
 #chess-board {

@@ -10,6 +10,8 @@ class ScreenController {
     constructor (gameController) {
         this.gc = gameController;
         this.selectedPieceElement = null;
+        this.cp = document.getElementById("current-player");
+        this.cp.className = `${this.gc.cp}`;
         this.cb = document.getElementById("chess-board");
         this.cb.addEventListener("click", event => this.cbClickHandler(event));
     }
@@ -76,7 +78,6 @@ class ScreenController {
         for (let sq of this.cb.children) sq.classList.remove("possible-move");
         const [i, j] = [Number(tsq.dataset.i) - 1, Number(tsq.dataset.j) - 1];
         const changedSquares = this.gc.movePiece(i, j);
-        console.log(changedSquares);
         if (changedSquares) {
             for (const [si, sj] of changedSquares) {
                 const n = this.getSquareIndex(si, sj);
@@ -92,6 +93,7 @@ class ScreenController {
         } else {
             this.selectPiece(tsq, tpc);
         }
+        this.cp.className = `${this.gc.cp}`;
         this.gc.printBoard();
     }
 }

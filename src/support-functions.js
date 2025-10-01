@@ -13,4 +13,11 @@ const includesArray = function (parentArr, childArr) {
     return false;
 }
 
-export { areArraysEqual, includesArray }
+const range = function (start, end, step=1) {
+    // returns the range of numbers from start to and excluding end.
+    const r = [];
+    for (let i=start; i < end; i+=step) r.push(i);
+    return r;
+}
+
+export { areArraysEqual, includesArray, range }

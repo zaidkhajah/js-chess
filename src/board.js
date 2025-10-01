@@ -1,6 +1,6 @@
 
 import { PAWN, EMPTY_SQUARE, D, OT, KNIGHT_JUMPS, KNIGHT, ROW_COL_DIR, QUEEN, ROOK, DIAG_DIR, BISHOP, KING, R, C } from "./constants.js"
-import { areArraysEqual, includesArray } from "./support-functions.js";
+import { areArraysEqual, includesArray, range } from "./support-functions.js";
 
 const initStartBoardSetup = function() {
     return [
@@ -25,12 +25,26 @@ class GameController {
         this.oi = null;
         this.oj = null;
         this.anPassant = null;
-        this.castling = [null, null];
+        this.castling = null;
+        this.checks = [];
         this.movesHistory = [];
+        this.kwb = this.getKingPosition();
+    }
+
+    getKingPosition () {
+        const kwb = {};
+        for (let i=0;i<R;i++) {
+            for (let j=0;j<C;j++) {
+                if (this.brd[i][j] === "w" + KING) kwb["w"] = [i, j];
+                if (this.brd[i][j] === "b" + KING) kwb["b"] = [i, j];
+            }
+        }
+        return kwb;
     }
 
     switchPlayer() {
         this.cp = this.cp === "w" ? "b" : "w";
+        this.checks = this.isAttackedSquare(this.cp, ...this.kwb[this.cp]);
     }
 
     printBoard () {
@@ -45,20 +59,40 @@ class GameController {
     }
 
     getAttackerRCD (t, r, c, att, a) {
-    if (!this.isPosOnBoard(r, c)) return false;
-    const [ts, ps] = this.brd[r][c];
-    if (ts + ps === EMPTY_SQUARE) return true
-    if (ts == t) return false;
-    if (ps != QUEEN && ps != a) return false;
-    if (ps === QUEEN) {
-        att.push([r,c,QUEEN]);
-        return false;
+        if (!this.isPosOnBoard(r, c)) return false;
+        const [ts, ps] = this.brd[r][c];
+        if (ts + ps === EMPTY_SQUARE) return true
+        if (ts == t) return false;
+        if (ps != QUEEN && ps != a) return false;
+        if (ps === QUEEN) {
+            att.push([r,c,QUEEN]);
+            return false;
+        }
+        if (ps === a) {
+            att.push([r,c,a])
+            return false;
+        }
     }
-    if (ps === a) {
-        att.push([r,c,a])
-        return false;
+
+    getVector (i1, j1, i2, j2) {
+        // get d vector (di, dj) that points from square (i1, j1) to square (i2, j2) if they are on the same line (RCD).
+        if (i1 === i2) return [0, j2 > j1 ? 1 : -1]; // same rank
+        if (j2 === j1) return [i2 > i1 ? 1 : -1, 0]; // same file
+        if (Math.abs(i2 - i1) === Math.abs(j2 - j1)) return [i2 > i1 ? 1 : -1,  j2 > j1 ? 1 : -1]  // same diagonal.
+        return null;
     }
-}
+
+    getSquaresBetween (i1, j1, i2, j2) {
+        // returns all the squares between (i1, j1) and (i2, j2) inlcuding (i2, j2)
+        const d = this.getVector(i1, j1, i2, j2);
+        if (!d) return [];
+        const squares = [];
+        for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
+            squares.push([r, c]);
+            if (areArraysEqual([r, c], [i2, j2])) break;
+        }
+        return squares;
+    }
 
     isAttackedSquare (t, i, j) {
         const att = []
@@ -116,10 +150,10 @@ class GameController {
         this.brd[i][j] = EMPTY_SQUARE;
         for (let [di, dj] of [...ROW_COL_DIR, ...DIAG_DIR]) {
             const [r, c] = [i + di, j + dj];
-            if (!this.isPosOnBoard(r, c) || this.brd[r][c][0] == t || isAttackedSquare(t, r, c)) continue;
+            if (!this.isPosOnBoard(r, c) || this.brd[r][c][0] == t || this.isAttackedSquare(t, r, c).length > 0) continue;
             moves.push([r, c]);
         }
-        this.brd[i][j] == t + "k";
+        this.brd[i][j] = t + KING;
         return moves;
     }
 
@@ -184,8 +218,62 @@ class GameController {
         }
     }
 
+    canCastle (t, ki, kj) {
+        if (this.checks.length > 0) return;
+        
+        const r0 = t === "w" ? 0 : 7;
+        if (ki !== r0 || kj != 4) return;
+        
+        // has the king moved previously.
+        for (let m of this.movesHistory) if (m[0] == t + KING) return;
+
+        const c = [ [[r0, 2], [r0, 3]], [[r0, 6], [r0, 5]] ];
+
+        for (const [index, j] of [0, 7].entries()) {
+            const r = this.brd[r0][j];
+            if (r !== t + ROOK) {
+                c[index] = null;
+                continue;
+            }
+            for (let m of this.movesHistory) {
+                if (m[0] == t + ROOK && areArraysEqual(m[1], [r0, j])) c[index] = null;
+            }
+            if (c[index] === null) continue;
+
+            const [s, e] = j === 0 ? [1, 4] : [5, 7];
+            for (let k of range(s, e)) {
+                if (this.brd[r0][k] !== EMPTY_SQUARE) c[index] = null;
+                if (this.isAttackedSquare(t, r0, k).length > 0) c[index] = null; 
+                console.log(k, c[index], this.brd[r0][k]);
+            }
+        }
+        if (c[0] === null && c[1] === null) return null;
+        return c.filter(pos => pos);
+    }
+
+    isPinned (t, i, j, ki, kj) {
+        // start from the king position and move outward in RCD directions to check for pinned piece.
+        const ot = OT[t];
+        const passedP = false;
+        let a;
+        const d = getVector(ki, kj, i, j) // get the vector that points from the king to the piece.
+        if (!d) return false; // the king and the piece are not on the same line.
+        a = (d[0] && d[1]) ? BISHOP : ROOK;
+        for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
+            const p = this.brd[r][c];
+            if (p === EMPTY_SQUARE) continue;
+            if (r === i && c === j) passedP = true;
+            if (!passedP) return false;
+            if (p === ot + QUEEN) return [r,c,QUEEN];
+            if (p === ot + a) return [r,c,a];
+            else return false;
+        }
+        return false
+    }
+
     getPieceMoves (i, j) {
         this.anPassant = null;
+        this.castling = null;
         const [t, p] = this.brd[i][j];
         if (t !== this.cp) {
             console.log(`its ${this.cp}'s turn. choose a ${this.cp} piece`);
@@ -201,9 +289,12 @@ class GameController {
         if (p === BISHOP) this.pm = this.getBishopMoves(i, j, t);
         if (p === KING) {
             this.pm = this.getKingMoves(i, j, t);
+            this.castling = this.canCastle(t, i, j);
+            console.log(this.castling);
         };
         [this.t, this.p, this.oi, this.oj] = [t, p, i, j];
         if (this.anPassant) return [...this.pm, this.anPassant];
+        if (this.castling !== null) return [...this.pm, ...this.castling.map(element => element[0])];
         return this.pm;
     }
 
@@ -214,6 +305,8 @@ class GameController {
             this.movesHistory.push([this.t + this.p, [this.oi, this.oj], [i, j], this.brd[this.oi][this.oj]]);
             this.brd[i][j] = this.t + this.p;
             this.brd[this.oi][this.oj] = EMPTY_SQUARE;
+
+            if (this.p === KING) this.kwb[this.t] = [i, j];
 
             const changedSquaresIndices = [[i, j], [this.oi, this.oj]];
 
@@ -232,16 +325,24 @@ class GameController {
             this.switchPlayer();
             return changedSquaresIndices;
         }
+
+        if (this.castling && includesArray(this.castling.map(e => e[0]), [i, j])) {
+            const c = this.castling.filter(e => includesArray(e, [i, j]))[0];
+            const rc = c[0][1] > 4 ? 7 : 0;
+            console.log({c});
+            this.brd[i][4] = EMPTY_SQUARE;
+            this.brd[i][j] = this.cp + KING;
+            this.brd[i][c[1][1]] = this.cp + ROOK;
+            this.brd[i][rc] = EMPTY_SQUARE;
+
+            this.kwb[this.t] = [i, j];
+
+            [this.t, this.p, this.pm, this.oi, this.oj] = [null, null, null, null, null];
+            this.switchPlayer();
+            return [[i, 4], [i, j], [i, c[1][1]], [i, rc]];
+        }
         return;
     }
-}
-
-const getVector = function (i1, j1, i2, j2) {
-    // get d vector (di, dj) that points from square (i1, j1) to square (i2, j2) if they are on the same line (RCD).
-    if (i1 === i2) return [0, j2 > j1 ? 1 : -1]; // same rank
-    if (j2 === j1) return [i2 > i1 ? 1 : -1, 0]; // same file
-    if (Math.abs(i2 - i1) === Math.abs(j2 - j1)) return [i2 > i1 ? 1 : -1,  j2 > j1 ? 1 : -1]  // same diagonal.
-    return null;
 }
 
 const isPinned = function (board, t, i, j, ki, kj) {
@@ -264,13 +365,7 @@ const isPinned = function (board, t, i, j, ki, kj) {
     return false
 }
 
-const getSquaresBetween = function (i1, j1, i2, j2) {
-    const d = getVector(i1, j1, i2, j2);
-    if (!d) return [];
-    const squares = [];
-    for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) squares.push([r, c]);
-    return squares;
-}
+
 
 const getCheckBlockPositions = function (ki, kj, ci, cj) {
     return getSquaresBetween(ki, kj, ci, cj);
