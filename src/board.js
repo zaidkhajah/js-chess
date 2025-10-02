@@ -13,6 +13,17 @@ const initStartBoardSetup = function() {
     ];
 }
 
+// const board = [
+//     ["  ","  ","  ","  ","  ","  ","  ","  "], 
+//     ["  ","  ","  ","  ","  ","  ","  ","  "], 
+//     ["  ","  ","  ","  ","  ","  ","  ","  "],  
+//     ["  ","  ","  ","  ","wr","  ","  ","  "],  
+//     ["  ","  ","  ","  ","  ","  ","  ","  "],  
+//     ["  ","wk","  ","  ","  ","  ","  ","  "],  
+//     ["  ","  ","  ","  ","wq","  ","  ","  "],  
+//     ["bk","  ","  ","  ","  ","  ","  ","  "],
+// ]
+
 const board = initStartBoardSetup();
 
 class GameController {
@@ -24,12 +35,14 @@ class GameController {
         this.p = null;
         this.oi = null;
         this.oj = null;
+        this.kwb = this.getKingPosition();
+
         this.anPassant = null;
         this.castling = null;
         this.checks = [];
         this.checkBlockers = [];
+        this.updateCheck();
         this.movesHistory = [];
-        this.kwb = this.getKingPosition();
     }
 
     getKingPosition () {
@@ -43,15 +56,20 @@ class GameController {
         return kwb;
     }
 
-    switchPlayer() {
-        this.cp = this.cp === "w" ? "b" : "w";
-        // get all checks as soon as the current player makes his move and get all blocking positions.
+    updateCheck () {
         this.checks = this.isAttackedSquare(this.cp, ...this.kwb[this.cp]);
         if (this.checks.length > 1) this.checkBlockers = []; // you cannot block a double check. you have to move the king.
         if (this.checks.length === 1) {
             this.checkBlockers = this.getSquaresBetween(...this.kwb[this.cp], ...this.checks[0]);
         }
         if (this.checks.length === 0) this.checkBlockers = [];
+    }
+
+    switchPlayer() {
+        this.cp = this.cp === "w" ? "b" : "w";
+        // get all checks as soon as the current player makes his move and get all blocking positions.
+        this.updateCheck();
+        if (this.isCheckMate) console.log("CheckMate");
     }
 
     printBoard () {
@@ -257,30 +275,61 @@ class GameController {
         return c.filter(pos => pos);
     }
 
-    isPinned (t, i, j, ki, kj) {
-        // start from the king position and move outward in RCD directions to check for pinned piece.
+    isPinned (t, i, j) {
+        // start from the king position and move in the direction of the piece in question to check if it is pinned by a queen, bishop or a rook.
         const ot = OT[t];
-        const passedP = false;
-        let a;
-        const d = getVector(ki, kj, i, j) // get the vector that points from the king to the piece.
+        let passedP = false;
+        const [ki, kj] = this.kwb[t];
+        const d = this.getVector(ki, kj, i, j) // get the vector that points from the king to the piece.
         if (!d) return false; // the king and the piece are not on the same line.
-        a = (d[0] && d[1]) ? BISHOP : ROOK;
-        for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
+        const a = (d[0] !== 0 && d[1] !== 0) ? BISHOP : ROOK;
+        for (let r = ki + d[0], c = kj + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
             const p = this.brd[r][c];
             if (p === EMPTY_SQUARE) continue;
-            if (r === i && c === j) passedP = true;
+            if (r === i && c === j) {
+                passedP = true;
+                continue;
+            }
             if (!passedP) return false;
-            if (p === ot + QUEEN) return [r,c,QUEEN];
-            if (p === ot + a) return [r,c,a];
+            if (p === ot + QUEEN) return [r,c];
+            if (p === ot + a) return [r,c];
             else return false;
         }
         return false
     }
 
+    isCheckMate () {
+        if (this.checks.length === 0) return false;
+        if (this.checks.length > 1) {
+            const kmoves = this.getPieceMoves(...this.kwb[this.cp]);
+            if (kmoves.length > 0) return false;
+            else return true;
+        }
+        if (this.checks === 1) {
+            const moves = this.getAllPiecesMoves();
+            if (moves.length > 0) return false;
+            else return true;
+        }
+    }
+
+    getAllPiecesMoves () {
+        moves = [];
+        for (let i=0;i<R;i++) {
+            for (let j=0;j<C;j++) {
+                const [t, p] = this.brd[i][j];
+                if (t !== this.cp) continue;
+                moves.push(...this.getPieceMoves(i, j));
+            }
+        }
+        return moves;
+    }
+
     getPieceMoves (i, j) {
         this.anPassant = null;
         this.castling = null;
+        let pinnerPos;
         const [t, p] = this.brd[i][j];
+        this.pm = null;
 
         if (t !== this.cp) {
             console.log(`its ${this.cp}'s turn. choose a ${this.cp} piece`);
@@ -291,6 +340,8 @@ class GameController {
             console.log("you are king is double checked you have to move the king.")
             return;
         }
+
+        if (p !== KING) pinnerPos = this.isPinned(t, i, j);
 
         if (p === KNIGHT) this.pm = this.getKnightMoves(i, j, t);
         if (p === PAWN) {
@@ -306,13 +357,18 @@ class GameController {
         };
         [this.t, this.p, this.oi, this.oj] = [t, p, i, j];
 
-        if (this.checks.length === 1) {
+        if (this.checks.length === 1 && p !== KING) {
             this.pm = this.pm.filter( position => includesArray(this.checkBlockers, position));
             if (this.anPassant) this.anPassant = includesArray(this.checkBlockers, this.anPassant) ? this.anPassant : null;
         }
 
+        if (pinnerPos) {
+            const kPin = this.getSquaresBetween(...this.kwb[t], ...pinnerPos);
+            this.pm = this.pm.filter( pos => includesArray(kPin, pos));
+        }
+
         if (this.anPassant) return [...this.pm, this.anPassant];
-        if (this.castling !== null) return [...this.pm, ...this.castling.map(element => element[0])];
+        if (this.castling) return [...this.pm, ...this.castling.map(element => element[0])];
         return this.pm;
     }
 
@@ -358,26 +414,6 @@ class GameController {
         }
         return;
     }
-}
-
-const isPinned = function (board, t, i, j, ki, kj) {
-    // start from the king position and move outward in RCD directions to check for pinned piece.
-    const ot = OT[t];
-    const passedP = false;
-    let a;
-    const d = getVector(ki, kj, i, j) // get the vector that points from the king to the piece.
-    if (!d) return false; // the king and the piece are not on the same line.
-    a = (d[0] && d[1]) ? BISHOP : ROOK;
-    for (let r = i + d[0], c = j + d[1]; this.isPosOnBoard(r, c); r += d[0], c += d[1]) {
-        const p = board[r][c];
-        if (p === EMPTY_SQUARE) continue;
-        if (r === i && c === j) passedP = true;
-        if (!passedP) return false;
-        if (p === ot + QUEEN) return [r,c,QUEEN];
-        if (p === ot + a) return [r,c,a];
-        else return false;
-    }
-    return false
 }
 
 
