@@ -1,5 +1,10 @@
 {
     "name" : "js-chess",
     "version": "1.0.0",
-    "author": "Zaid Khajah <zaidkhajah@gmail.com>"
+    "author": "Zaid Khajah <zaidkhajah@gmail.com>",
+    "scripts": {
+        "build" : "webpack",
+        "dev" : "webpack serve",
+        "deploy" : "git subtree push --prefix dist origin gh-pages"
+    }
 }
